@@ -3,7 +3,7 @@ package org.example.kyraagent.chat;
 import org.example.kyraagent.ai.ChatMessage;
 import org.example.kyraagent.ai.OllamaService;
 import org.example.kyraagent.memory.Memory;
-import org.example.kyraagent.memory.MemoryService;
+import org.example.kyraagent.memory.MemoryRetrievalService;
 import org.example.kyraagent.memory.MemoryExtractionService;
 import org.example.kyraagent.repository.ConversationRepository;
 import org.example.kyraagent.repository.MessageRepository;
@@ -19,20 +19,20 @@ public class ConversationService {
     private final OllamaService ollamaService;
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
-    private final MemoryService memoryService;
+    private final MemoryRetrievalService memoryRetrievalService;
     private final MemoryExtractionService memoryExtractionService;
 
     public ConversationService(
             OllamaService ollamaService,
             ConversationRepository conversationRepository,
             MessageRepository messageRepository,
-            MemoryService memoryService,
+            MemoryRetrievalService memoryRetrievalService,
             MemoryExtractionService memoryExtractionService
     ) {
         this.ollamaService = ollamaService;
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
-        this.memoryService = memoryService;
+        this.memoryRetrievalService = memoryRetrievalService;
         this.memoryExtractionService = memoryExtractionService;
     }
 
@@ -83,8 +83,9 @@ public class ConversationService {
                 ))
                 .toList();
 
-        // Recuperar memórias persistentes
-        List<Memory> memories = memoryService.getAllMemories();
+        // Recuperar apenas memórias relevantes para a mensagem atual
+        List<Memory> memories =
+                memoryRetrievalService.retrieveRelevantMemories(message);
 
         String memoryContext = memories.stream()
                 .map(memory -> "- [" + memory.getCategory() + "] "

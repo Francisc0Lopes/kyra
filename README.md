@@ -12,15 +12,18 @@ Kyra uses a locally hosted language model through Ollama and exposes a REST API 
 
 Conversation history and messages are stored in a local SQLite database, allowing conversations to persist across application restarts.
 
-The project includes a structured long-term memory system, designed to extract, normalize, store and manage user-related information independently of individual conversations.
+The project includes a structured long-term memory system, designed to extract, normalize, store, retrieve and manage user-related information independently of individual conversations.
 
 The memory layer also maintains a history of changes, allowing previous memory states to be inspected.
+
+Memory retrieval is context-aware: memories are selected according to their relevance to the current user message, while global user preferences are always preserved.
 
 The project prioritizes local execution, modular architecture and user control over external dependencies.
 
 ## Current Features
 
 ### AI and Conversation
+
 - Local AI inference using Ollama.
 - Integration with the Qwen 3.5 4B model.
 - REST API for conversational interactions.
@@ -31,18 +34,25 @@ The project prioritizes local execution, modular architecture and user control o
 - Conversation management through the CLI (`/new` and `/exit`).
 
 ### Memory Management
+
 - Persistent long-term memory storage.
 - REST API for memory management.
 - Memory categorization.
 - Automatic memory extraction through a dedicated extraction service.
 - Memory content normalization.
+- Duplicate detection and prevention.
 - Memory creation, retrieval and management.
+- Memory relevance scoring based on normalized word matching.
+- Context-aware memory retrieval.
+- Global user preferences are always included in the AI context.
+- Contextual memories are ranked by relevance and limited to five per message.
 - Memory history tracking.
 - Historical memory inspection through REST endpoints.
 - Persistent storage of memory changes.
 - Unit and integration tests for memory components.
 
 ### Backend Infrastructure
+
 - Spring Boot application architecture.
 - Spring Data JPA and Hibernate integration.
 - SQLite persistent database.
@@ -74,61 +84,60 @@ The project prioritizes local execution, modular architecture and user control o
               +-----------+-----------+
               |                       |
               v                       v
-         CLI Interface             REST API
+        CLI Interface             REST API
               |                       |
               v                       v
-         KyraApiClient          ChatController
+        KyraApiClient          ChatController
                                       |
                                       v
                               ConversationService
                                       |
-                         +------------+------------+
-                         |                         |
-                         v                         v
-                   Repositories              OllamaService
-                         |                         |
-                         v                         v
-                    SQLite DB               Ollama Runtime
-                         |                         |
-                         |                         v
-                         |                    Qwen 3.5 4B
+                   +------------------+------------------+
+                   |                  |                  |
+                   v                  v                  v
+             Repositories      Memory Layer        OllamaService
+                   |                  |                  |
+                   v                  v                  v
+               SQLite DB      MemoryRetrievalService  Ollama Runtime
+                                      |                  |
+                         +------------+----------+       v
+                         |            |          |   Qwen 3.5 4B
+                         v            v          v
+                      Memory     Memory       Memory
+                      Service  Extraction   Normalizer
+                                  Service
                          |
                          v
-                   Memory Layer
+                   Memory History
                          |
-              +----------+----------+
-              |          |          |
-              v          v          v
-           Memory    Memory     Memory
-          Service  Extraction  Normalizer
-                       |
-                       v
-                 Memory History
-                       |
-                       v
-                  SQLite DB
+                         v
+                     SQLite DB
 ```
 
 ### Main Components
 
 **AI and Chat**
+
 - **KyraCli:** Provides a command-line interface for interacting with the assistant.
 - **KyraApiClient:** Handles HTTP communication between the CLI and backend.
 - **ChatController:** Receives chat requests through the REST API.
-- **ConversationService:** Manages conversations, message history and persistence.
+- **ConversationService:** Manages conversations, message history, persistence and integration with memory retrieval.
 - **OllamaService:** Communicates with the local Ollama API and handles model responses.
 
 **Memory**
+
 - **MemoryController:** Exposes REST endpoints for memory management.
 - **MemoryService:** Handles memory creation, retrieval, updates and memory history.
-- **MemoryExtractionService:** Extracts candidate memories from information provided to the memory layer.
-- **MemoryNormalizer:** Normalizes memory content before processing.
+- **MemoryExtractionService:** Extracts candidate memories from information provided by the user.
+- **MemoryNormalizer:** Normalizes memory content before processing and helps identify similar memories.
+- **MemoryRetrievalService:** Scores and retrieves memories according to their relevance to the current message, preserving global preferences and limiting contextual memories.
 - **MemoryRepository:** Provides database access for persistent memories.
 - **MemoryHistory:** Represents historical changes to stored memories.
 - **MemoryHistoryRepository:** Provides database access for memory history.
 - **Memory:** Represents persistent information stored independently of individual conversations.
 
 **Core**
+
 - **Repositories:** Provide database access through Spring Data JPA.
 - **Conversation and Message:** Represent conversations and their associated messages.
 - **System Prompt:** Defines Kyra's identity, communication style and behavioral rules.
@@ -164,6 +173,7 @@ kyra-agent/
 │   │   │   │   ├── MemoryHistoryRepository.java
 │   │   │   │   ├── MemoryNormalizer.java
 │   │   │   │   ├── MemoryRepository.java
+│   │   │   │   ├── MemoryRetrievalService.java
 │   │   │   │   └── MemoryService.java
 │   │   │   ├── repository/
 │   │   │   │   ├── ConversationRepository.java
@@ -179,6 +189,7 @@ kyra-agent/
 │               ├── MemoryControllerTest.java
 │               ├── MemoryExtractionServiceTest.java
 │               ├── MemoryNormalizerTest.java
+│               ├── MemoryRetrievalServiceTest.java
 │               └── MemoryServiceTest.java
 ├── .gitignore
 ├── pom.xml
@@ -303,10 +314,11 @@ Execute the automated test suite:
 - [x] Memory history tracking.
 - [x] REST API for memory management.
 - [x] Automated memory component tests.
-- [ ] Integrate memory extraction into the conversation lifecycle.
-- [ ] Implement memory relevance and retrieval.
-- [ ] Integrate long-term memory into conversation context.
+- [x] Integrate memory extraction into the conversation lifecycle.
+- [x] Implement memory relevance and retrieval.
+- [x] Integrate relevant long-term memories into conversation context.
 - [ ] Improve conversation context management.
+- [ ] Implement semantic memory retrieval using local embeddings.
 
 ### Agent Capabilities
 
