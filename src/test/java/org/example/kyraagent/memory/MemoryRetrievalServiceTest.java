@@ -2,23 +2,31 @@ package org.example.kyraagent.memory;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
+import org.mockito.Mock;
+import org.mockito.MockitoAnnotations;
+import org.junit.jupiter.api.BeforeEach;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class MemoryRetrievalServiceTest {
-
+    @Mock
     private MemoryService memoryService;
+
+    private MemoryIntentClassifier intentClassifier;
+
     private MemoryRetrievalService memoryRetrievalService;
 
     @BeforeEach
     void setUp() {
-        memoryService = mock(MemoryService.class);
+        MockitoAnnotations.openMocks(this);
+
+        intentClassifier = new MemoryIntentClassifier();
 
         memoryRetrievalService = new MemoryRetrievalService(
-                memoryService
+                memoryService,
+                intentClassifier
         );
     }
 
@@ -212,5 +220,71 @@ class MemoryRetrievalServiceTest {
                 .count();
 
         assertEquals(5, contextualMemories);
+    }
+
+    @Test
+    void shouldRetrieveHomeLabProjectWhenAskedAboutPersonalProjects() {
+
+        Memory homeLab = new Memory(
+                "PROJECT",
+                "Desenvolvimento de um projeto pessoal chamado HomeLab Manager.",
+                "AI_EXTRACTED",
+                0.95
+        );
+
+        when(memoryService.getAllMemories())
+                .thenReturn(List.of(homeLab));
+
+        List<Memory> result =
+                memoryRetrievalService.retrieveRelevantMemories(
+                        "Que projetos pessoais estou a desenvolver?"
+                );
+
+        assertEquals(1, result.size());
+        assertSame(homeLab, result.get(0));
+    }
+
+    @Test
+    void shouldRetrieveKyraProjectWhenAskedAboutJavaDevelopment() {
+
+        Memory kyra = new Memory(
+                "PROJECT",
+                "Kyra is a personal AI assistant developed in Java.",
+                "USER_DECLARED",
+                1.0
+        );
+
+        when(memoryService.getAllMemories())
+                .thenReturn(List.of(kyra));
+
+        List<Memory> result =
+                memoryRetrievalService.retrieveRelevantMemories(
+                        "O que estou a construir em Java?"
+                );
+
+        assertEquals(1, result.size());
+        assertSame(kyra, result.get(0));
+    }
+
+    @Test
+    void shouldRetrieveCareerGoalsWhenAskedAboutProfessionalObjectives() {
+
+        Memory goal = new Memory(
+                "GOAL",
+                "Tornar-se Backend Engineer e evoluir para Cloud Engineering.",
+                "AI_EXTRACTED",
+                0.95
+        );
+
+        when(memoryService.getAllMemories())
+                .thenReturn(List.of(goal));
+
+        List<Memory> result =
+                memoryRetrievalService.retrieveRelevantMemories(
+                        "Quais são os meus objetivos profissionais?"
+                );
+
+        assertEquals(1, result.size());
+        assertSame(goal, result.get(0));
     }
 }

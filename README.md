@@ -16,7 +16,9 @@ The project includes a structured long-term memory system, designed to extract, 
 
 The memory layer also maintains a history of changes, allowing previous memory states to be inspected.
 
-Memory retrieval is context-aware: memories are selected according to their relevance to the current user message, while global user preferences are always preserved.
+Memory retrieval uses a hybrid approach combining lexical relevance scoring and rule-based intent classification. The system identifies the type of information requested, matches it against memory categories and ranks relevant memories using a weighted scoring mechanism.
+
+Global user preferences are always preserved, while contextual memories are ranked and limited to five per message.
 
 The project prioritizes local execution, modular architecture and user control over external dependencies.
 
@@ -43,9 +45,12 @@ The project prioritizes local execution, modular architecture and user control o
 - Duplicate detection and prevention.
 - Memory creation, retrieval and management.
 - Memory relevance scoring based on normalized word matching.
+- Rule-based memory intent classification.
+- Hybrid memory retrieval combining lexical relevance (60%) and intent matching (40%).
+- Memory category matching for PROJECT, GOAL, PREFERENCE, EDUCATION, HABIT and INTEREST.
 - Context-aware memory retrieval.
 - Global user preferences are always included in the AI context.
-- Contextual memories are ranked by relevance and limited to five per message.
+- Contextual memories are ranked by combined relevance and limited to five per message.
 - Memory history tracking.
 - Historical memory inspection through REST endpoints.
 - Persistent storage of memory changes.
@@ -79,39 +84,40 @@ The project prioritizes local execution, modular architecture and user control o
 ## Architecture
 
 ```text
-                         User
-                          |
-              +-----------+-----------+
-              |                       |
-              v                       v
-        CLI Interface             REST API
-              |                       |
-              v                       v
-        KyraApiClient          ChatController
+                          User
+                            |
+              +-------------+-------------+
+              |                           |
+              v                           v
+        CLI Interface                 REST API
+              |                           |
+              v                           v
+        KyraApiClient                ChatController
+                                          |
+                                          v
+                                  ConversationService
+                                          |
+                   +----------------------+----------------------+
+                   |                      |                      |
+                   v                      v                      v
+              Repositories           Memory Layer           OllamaService
+                   |                      |                      |
+                   v                      v                      v
+                SQLite DB        MemoryRetrievalService    Ollama Runtime
+                                          |                      |
+                            +-------------+-------------+        v
+                            |             |             |    Qwen 3.5 4B
+                            v             v             v
+                     MemoryService  MemoryNormalizer  MemoryIntent
+                            |                         Classifier
+                            |
+                  +---------+---------+
+                  |                   |
+                  v                   v
+          MemoryExtractionService  Memory History
                                       |
                                       v
-                              ConversationService
-                                      |
-                   +------------------+------------------+
-                   |                  |                  |
-                   v                  v                  v
-             Repositories      Memory Layer        OllamaService
-                   |                  |                  |
-                   v                  v                  v
-               SQLite DB      MemoryRetrievalService  Ollama Runtime
-                                      |                  |
-                         +------------+----------+       v
-                         |            |          |   Qwen 3.5 4B
-                         v            v          v
-                      Memory     Memory       Memory
-                      Service  Extraction   Normalizer
-                                  Service
-                         |
-                         v
-                   Memory History
-                         |
-                         v
-                     SQLite DB
+                                  SQLite DB
 ```
 
 ### Main Components
@@ -135,7 +141,8 @@ The project prioritizes local execution, modular architecture and user control o
 - **MemoryHistory:** Represents historical changes to stored memories.
 - **MemoryHistoryRepository:** Provides database access for memory history.
 - **Memory:** Represents persistent information stored independently of individual conversations.
-
+- **MemoryIntentClassifier:** Identifies the user's information retrieval intent using rule-based keyword classification, mapping questions to memory categories.
+- **MemoryRetrievalService:** Combines lexical relevance and intent-category matching to retrieve contextual memories, preserving global preferences and limiting contextual memories.
 **Core**
 
 - **Repositories:** Provide database access through Spring Data JPA.
@@ -169,6 +176,7 @@ kyra-agent/
 │   │   │   │   ├── Memory.java
 │   │   │   │   ├── MemoryController.java
 │   │   │   │   ├── MemoryExtractionService.java
+│   │   │   │   ├── MemoryIntentClassifier.java
 │   │   │   │   ├── MemoryHistory.java
 │   │   │   │   ├── MemoryHistoryRepository.java
 │   │   │   │   ├── MemoryNormalizer.java
@@ -190,6 +198,7 @@ kyra-agent/
 │               ├── MemoryExtractionServiceTest.java
 │               ├── MemoryNormalizerTest.java
 │               ├── MemoryRetrievalServiceTest.java
+│               ├── MemoryIntentClassifierTest.java
 │               └── MemoryServiceTest.java
 ├── .gitignore
 ├── pom.xml
@@ -317,6 +326,7 @@ Execute the automated test suite:
 - [x] Integrate memory extraction into the conversation lifecycle.
 - [x] Implement memory relevance and retrieval.
 - [x] Integrate relevant long-term memories into conversation context.
+- [x] Implement hybrid memory retrieval.
 - [ ] Improve conversation context management.
 - [ ] Implement semantic memory retrieval using local embeddings.
 
