@@ -162,10 +162,7 @@ public class MemoryService {
                 return memory;
             }
 
-            memory.setConfidence(confidence);
-            memory.setSource("AI_EXTRACTED");
-
-            return memoryRepository.save(memory);
+            return updateExtractedMemory(memory, confidence);
         }
 
         // 2. Procurar possíveis duplicados por semelhança textual.
@@ -184,9 +181,7 @@ public class MemoryService {
                     return existingMemory;
                 }
 
-                existingMemory.setConfidence(confidence);
-
-                return memoryRepository.save(existingMemory);
+                return updateExtractedMemory(existingMemory, confidence);
             }
         }
 
@@ -220,4 +215,16 @@ public class MemoryService {
                 .findByMemoryIdOrderByCreatedAtAsc(memoryId);
     }
 
+    private Memory updateExtractedMemory(
+            Memory memory,
+            Double confidence
+    ) {
+        if (confidence.equals(memory.getConfidence())) {
+            return memory;
+        }
+
+        memory.setConfidence(confidence);
+
+        return memoryRepository.save(memory);
+    }
 }

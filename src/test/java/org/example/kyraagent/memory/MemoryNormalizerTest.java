@@ -40,4 +40,16 @@ class MemoryNormalizerTest {
 
         assertFalse(MemoryNormalizer.areSimilar(first, second));
     }
+
+    @Test
+    void shouldIdentifySameProjectWithAdditionalContext() {
+
+        String first =
+                "Estou a desenvolver um projeto pessoal chamado Kyra.";
+
+        String second =
+                "O meu projeto pessoal chama-se Kyra e estou a trabalhar nele.";
+
+        assertTrue(MemoryNormalizer.areSimilar(first, second));
+    }
 }

@@ -46,9 +46,12 @@ public final class MemoryNormalizer {
                 .filter(secondWords::contains)
                 .count();
 
-        double similarity = (double) commonWords /
-                Math.max(firstWords.size(), secondWords.size());
+        double containment = (double) commonWords /
+                Math.min(firstWords.size(), secondWords.size());
 
-        return similarity >= 0.80;
+        double jaccard = (double) commonWords /
+                (firstWords.size() + secondWords.size() - commonWords);
+
+        return containment >= 0.80 && jaccard >= 0.40;
     }
 }

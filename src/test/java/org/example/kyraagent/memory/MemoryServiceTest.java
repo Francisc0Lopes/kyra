@@ -108,7 +108,7 @@ class MemoryServiceTest {
 
         assertSame(existing, result);
         assertEquals("USER_DECLARED", result.getSource());
-
+        assertEquals(1.0, result.getConfidence());
         verify(memoryRepository, never()).save(any(Memory.class));
     }
 
@@ -297,6 +297,66 @@ class MemoryServiceTest {
 
         verifyNoInteractions(memoryHistoryRepository);
         verify(memoryRepository, never()).delete(any(Memory.class));
+    }
+
+    @Test
+    void shouldNotUpdateMemoryWhenConfidenceIsUnchanged() {
+
+        Memory existing = new Memory(
+                "PROJECT",
+                "Projeto pessoal Kyra.",
+                "AI_EXTRACTED",
+                0.95
+        );
+
+        when(memoryRepository.findByCategoryAndContentIgnoreCase(
+                "PROJECT",
+                "Projeto pessoal Kyra."
+        )).thenReturn(Optional.of(existing));
+
+        Memory result = memoryService.saveExtractedMemory(
+                "PROJECT",
+                "Projeto pessoal Kyra.",
+                0.95
+        );
+
+        assertSame(existing, result);
+        assertEquals(0.95, result.getConfidence());
+
+        verify(memoryRepository, never()).save(any(Memory.class));
+        verifyNoInteractions(memoryHistoryRepository);
+    }
+
+    @Test
+    void shouldUpdateConfidenceWhenExistingMemoryIsExtractedAgain() {
+
+        Memory existing = new Memory(
+                "PROJECT",
+                "Projeto pessoal Kyra.",
+                "AI_EXTRACTED",
+                0.90
+        );
+
+        when(memoryRepository.findByCategoryAndContentIgnoreCase(
+                "PROJECT",
+                "Projeto pessoal Kyra."
+        )).thenReturn(Optional.of(existing));
+
+        when(memoryRepository.save(any(Memory.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Memory result = memoryService.saveExtractedMemory(
+                "PROJECT",
+                "Projeto pessoal Kyra.",
+                0.98
+        );
+
+        assertSame(existing, result);
+        assertEquals(0.98, result.getConfidence());
+        assertEquals("AI_EXTRACTED", result.getSource());
+
+        verify(memoryRepository, times(1)).save(existing);
+        verifyNoInteractions(memoryHistoryRepository);
     }
 
 }
