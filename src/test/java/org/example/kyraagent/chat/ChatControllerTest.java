@@ -1,6 +1,6 @@
+
 package org.example.kyraagent.chat;
 
-import org.example.kyraagent.ai.OllamaService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -8,6 +8,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.mockito.BDDMockito.given;
+import static org.mockito.ArgumentMatchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -18,13 +19,16 @@ class ChatControllerTest {
     private MockMvc mockMvc;
 
     @MockitoBean
-    private OllamaService ollamaService;
+    private ConversationService conversationService;
 
     @Test
     void shouldReturnAiResponse() throws Exception {
 
-        given(ollamaService.generateResponse("Olá Kyra"))
-                .willReturn("Olá! Como posso ajudar?");
+        given(conversationService.chat(isNull(), eq("Olá Kyra")))
+                .willReturn(new ChatResponse(
+                        "Olá! Como posso ajudar?",
+                        "1"
+                ));
 
         mockMvc.perform(post("/api/chat")
                         .contentType("application/json")
@@ -44,10 +48,10 @@ class ChatControllerTest {
         mockMvc.perform(post("/api/chat")
                         .contentType("application/json")
                         .content("""
-                            {
-                                "message": "   "
-                            }
-                            """))
+                                {
+                                    "message": "   "
+                                }
+                                """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.response")
                         .value("A mensagem não pode estar vazia."));
@@ -61,8 +65,8 @@ class ChatControllerTest {
         mockMvc.perform(post("/api/chat")
                         .contentType("application/json")
                         .content("""
-                            {"message": "%s"}
-                            """.formatted(longMessage)))
+                                {"message": "%s"}
+                                """.formatted(longMessage)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.response")
                         .value("A mensagem não pode ultrapassar 2000 caracteres."));

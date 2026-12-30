@@ -2,12 +2,16 @@ package org.example.kyraagent.chat;
 
 import org.example.kyraagent.ai.ChatMessage;
 import org.example.kyraagent.ai.OllamaService;
+import org.example.kyraagent.memory.Memory;
+import org.example.kyraagent.memory.MemoryService;
+import org.example.kyraagent.memory.MemoryExtractionService;
 import org.example.kyraagent.repository.ConversationRepository;
 import org.example.kyraagent.repository.MessageRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 public class ConversationService {
@@ -15,15 +19,21 @@ public class ConversationService {
     private final OllamaService ollamaService;
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
+    private final MemoryService memoryService;
+    private final MemoryExtractionService memoryExtractionService;
 
     public ConversationService(
             OllamaService ollamaService,
             ConversationRepository conversationRepository,
-            MessageRepository messageRepository
+            MessageRepository messageRepository,
+            MemoryService memoryService,
+            MemoryExtractionService memoryExtractionService
     ) {
         this.ollamaService = ollamaService;
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
+        this.memoryService = memoryService;
+        this.memoryExtractionService = memoryExtractionService;
     }
 
     @Transactional
@@ -60,6 +70,9 @@ public class ConversationService {
                 new Message("user", message, conversation)
         );
 
+        // Extrair automaticamente possíveis memórias
+        memoryExtractionService.extractFromMessage(message);
+
         // Recuperar histórico completo
         List<ChatMessage> history = messageRepository
                 .findByConversation_IdOrderByIdAsc(conversation.getId())
@@ -70,10 +83,21 @@ public class ConversationService {
                 ))
                 .toList();
 
-        // Enviar histórico ao Ollama
-        String response = ollamaService.generateResponse(history);
+        // Recuperar memórias persistentes
+        List<Memory> memories = memoryService.getAllMemories();
 
-        // Guardar resposta da Kyra
+        String memoryContext = memories.stream()
+                .map(memory -> "- [" + memory.getCategory() + "] "
+                        + memory.getContent())
+                .collect(Collectors.joining("\n"));
+
+        // Gerar resposta da Kyra
+        String response = ollamaService.generateResponse(
+                history,
+                memoryContext
+        );
+
+        // Guardar resposta
         messageRepository.save(
                 new Message("assistant", response, conversation)
         );
