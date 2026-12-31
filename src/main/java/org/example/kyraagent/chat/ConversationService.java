@@ -21,19 +21,25 @@ public class ConversationService {
     private final MessageRepository messageRepository;
     private final MemoryRetrievalService memoryRetrievalService;
     private final MemoryExtractionService memoryExtractionService;
+    private final ConversationContextService conversationContextService;
+    private final ConversationSummaryService conversationSummaryService;
 
     public ConversationService(
             OllamaService ollamaService,
             ConversationRepository conversationRepository,
             MessageRepository messageRepository,
             MemoryRetrievalService memoryRetrievalService,
-            MemoryExtractionService memoryExtractionService
+            MemoryExtractionService memoryExtractionService,
+            ConversationContextService conversationContextService,
+            ConversationSummaryService conversationSummaryService
     ) {
         this.ollamaService = ollamaService;
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.memoryRetrievalService = memoryRetrievalService;
         this.memoryExtractionService = memoryExtractionService;
+        this.conversationContextService = conversationContextService;
+        this.conversationSummaryService = conversationSummaryService;
     }
 
     @Transactional
@@ -72,9 +78,10 @@ public class ConversationService {
 
         // Extrair automaticamente possíveis memórias
         memoryExtractionService.extractFromMessage(message);
-
+        // Atualizar o resumo das mensagens antigas
+        conversationSummaryService.updateSummary(conversation);
         // Recuperar histórico completo
-        List<ChatMessage> history = messageRepository
+        List<ChatMessage> fullHistory = messageRepository
                 .findByConversation_IdOrderByIdAsc(conversation.getId())
                 .stream()
                 .map(savedMessage -> new ChatMessage(
@@ -82,6 +89,9 @@ public class ConversationService {
                         savedMessage.getContent()
                 ))
                 .toList();
+
+        List<ChatMessage> history =
+                conversationContextService.selectRecentMessages(fullHistory);
 
         // Recuperar apenas memórias relevantes para a mensagem atual
         List<Memory> memories =
@@ -95,7 +105,8 @@ public class ConversationService {
         // Gerar resposta da Kyra
         String response = ollamaService.generateResponse(
                 history,
-                memoryContext
+                memoryContext,
+                conversation.getSummary()
         );
 
         // Guardar resposta

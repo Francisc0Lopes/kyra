@@ -1,5 +1,8 @@
+
 package org.example.kyraagent.memory;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -8,15 +11,26 @@ import java.util.List;
 @Service
 public class MemoryService {
 
+    private static final Logger logger =
+            LoggerFactory.getLogger(MemoryService.class);
+
+    private final MemoryEmbeddingService memoryEmbeddingService;
+    private final MemoryPersistenceService memoryPersistenceService;
     private final MemoryRepository memoryRepository;
     private final MemoryHistoryRepository memoryHistoryRepository;
 
-    public MemoryService(MemoryRepository memoryRepository, MemoryHistoryRepository memoryHistoryRepository) {
+    public MemoryService(
+            MemoryRepository memoryRepository,
+            MemoryHistoryRepository memoryHistoryRepository,
+            MemoryEmbeddingService memoryEmbeddingService,
+            MemoryPersistenceService memoryPersistenceService
+    ) {
         this.memoryRepository = memoryRepository;
         this.memoryHistoryRepository = memoryHistoryRepository;
+        this.memoryEmbeddingService = memoryEmbeddingService;
+        this.memoryPersistenceService = memoryPersistenceService;
     }
 
-    @Transactional
     public Memory saveMemory(String category, String content) {
 
         if (category == null || category.isBlank()) {
@@ -31,26 +45,27 @@ public class MemoryService {
             );
         }
 
+        String normalizedCategory = category.trim().toUpperCase();
+        String normalizedContent = content.trim();
+
+        GeneratedEmbedding generatedEmbedding =
+                generateOptionalEmbedding(normalizedContent);
+
         Memory memory = new Memory(
-                category.trim().toUpperCase(),
-                content.trim(),
+                normalizedCategory,
+                normalizedContent,
                 "USER_DECLARED",
                 1.0
         );
 
-        Memory savedMemory = memoryRepository.save(memory);
+        memory.setEmbedding(generatedEmbedding.embedding());
+        memory.setEmbeddingModel(generatedEmbedding.model());
 
-        MemoryHistory history = new MemoryHistory(
-                savedMemory.getId(),
-                savedMemory.getCategory(),
+        return memoryPersistenceService.saveMemoryWithHistory(
+                memory,
                 "CREATED",
-                null,
-                savedMemory.getContent()
+                null
         );
-
-        memoryHistoryRepository.save(history);
-
-        return savedMemory;
     }
 
     @Transactional(readOnly = true)
@@ -78,7 +93,6 @@ public class MemoryService {
         );
 
         memoryHistoryRepository.save(history);
-
         memoryRepository.delete(memory);
     }
 
@@ -90,8 +104,6 @@ public class MemoryService {
                 ));
     }
 
-
-    @Transactional
     public Memory updateMemory(Long id, String newContent) {
 
         if (newContent == null || newContent.isBlank()) {
@@ -100,34 +112,26 @@ public class MemoryService {
             );
         }
 
+        String normalizedContent = newContent.trim()
+                .replaceAll("\\s+", " ");
+
         Memory memory = getMemoryById(id);
 
-        String oldContent = memory.getContent();
-        String normalizedContent = newContent.trim().replaceAll("\\s+", " ");
-
-        if (oldContent.equals(normalizedContent)) {
+        if (memory.getContent().equals(normalizedContent)) {
             return memory;
         }
 
-        memory.setContent(normalizedContent);
+        GeneratedEmbedding generatedEmbedding =
+                generateOptionalEmbedding(normalizedContent);
 
-        Memory updatedMemory = memoryRepository.save(memory);
-
-        MemoryHistory history = new MemoryHistory(
-                updatedMemory.getId(),
-                updatedMemory.getCategory(),
-                "UPDATED",
-                oldContent,
-                updatedMemory.getContent()
+        return memoryPersistenceService.updateMemoryWithHistory(
+                id,
+                normalizedContent,
+                generatedEmbedding.embedding(),
+                generatedEmbedding.model()
         );
-
-        memoryHistoryRepository.save(history);
-
-        return updatedMemory;
     }
 
-
-    @Transactional
     public Memory saveExtractedMemory(
             String category,
             String content,
@@ -185,7 +189,11 @@ public class MemoryService {
             }
         }
 
-        // 3. Se não existir duplicado, criar uma nova memória.
+        // 3. Gerar embedding opcional antes da persistência.
+        GeneratedEmbedding generatedEmbedding =
+                generateOptionalEmbedding(normalizedContent);
+
+        // 4. Criar a memória extraída.
         Memory memory = new Memory(
                 normalizedCategory,
                 normalizedContent,
@@ -193,24 +201,19 @@ public class MemoryService {
                 confidence
         );
 
-        Memory savedMemory = memoryRepository.save(memory);
+        memory.setEmbedding(generatedEmbedding.embedding());
+        memory.setEmbeddingModel(generatedEmbedding.model());
 
-        MemoryHistory history = new MemoryHistory(
-                savedMemory.getId(),
-                savedMemory.getCategory(),
+        // 5. Guardar memória e histórico na mesma transação.
+        return memoryPersistenceService.saveMemoryWithHistory(
+                memory,
                 "CREATED",
-                null,
-                savedMemory.getContent()
+                null
         );
-
-        memoryHistoryRepository.save(history);
-
-        return savedMemory;
     }
 
     @Transactional(readOnly = true)
     public List<MemoryHistory> getMemoryHistory(Long memoryId) {
-
         return memoryHistoryRepository
                 .findByMemoryIdOrderByCreatedAtAsc(memoryId);
     }
@@ -227,4 +230,32 @@ public class MemoryService {
 
         return memoryRepository.save(memory);
     }
+
+    private GeneratedEmbedding generateOptionalEmbedding(String content) {
+
+        try {
+            String embedding =
+                    memoryEmbeddingService.generateEmbeddingJson(content);
+
+            String model =
+                    memoryEmbeddingService.getEmbeddingModel();
+
+            return new GeneratedEmbedding(embedding, model);
+
+        } catch (RuntimeException exception) {
+
+            logger.warn(
+                    "Could not generate embedding for memory. "
+                            + "Memory will be saved without embedding. Reason: {}",
+                    exception.getMessage()
+            );
+
+            return new GeneratedEmbedding(null, null);
+        }
+    }
+
+    private record GeneratedEmbedding(
+            String embedding,
+            String model
+    ) {}
 }

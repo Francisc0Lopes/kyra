@@ -2,6 +2,8 @@ package org.example.kyraagent.memory;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mock;
+import org.mockito.Mockito;
 
 import java.util.List;
 import java.util.Optional;
@@ -13,16 +15,23 @@ class MemoryServiceTest {
     private MemoryRepository memoryRepository;
     private MemoryService memoryService;
     private MemoryHistoryRepository memoryHistoryRepository;
-    @BeforeEach
-    void setUp() {
-        memoryRepository = mock(MemoryRepository.class);
-        memoryHistoryRepository = mock(MemoryHistoryRepository.class);
-
-        memoryService = new MemoryService(
-                memoryRepository,
-                memoryHistoryRepository
-        );
-    }
+    private MemoryEmbeddingService memoryEmbeddingService;
+    private MemoryPersistenceService memoryPersistenceService;
+        @BeforeEach
+        void setUp() {
+            memoryRepository = mock(MemoryRepository.class);
+            memoryHistoryRepository = mock(MemoryHistoryRepository.class);
+            memoryEmbeddingService = Mockito.mock(MemoryEmbeddingService.class);
+            memoryPersistenceService = Mockito.mock(MemoryPersistenceService.class);
+            memoryService = new MemoryService(
+                    memoryRepository,
+                    memoryHistoryRepository,
+                    memoryEmbeddingService,
+                    memoryPersistenceService
+            );
+            when(memoryEmbeddingService.getEmbeddingModel())
+                    .thenReturn("embeddinggemma");
+        }
 
     @Test
     void shouldCreateNewMemory() {
@@ -33,8 +42,14 @@ class MemoryServiceTest {
         when(memoryRepository.findByCategory(category))
                 .thenReturn(List.of());
 
-        when(memoryRepository.save(any(Memory.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(memoryEmbeddingService.generateEmbeddingJson(content))
+                .thenReturn("[0.1,0.2,0.3]");
+
+        when(memoryPersistenceService.saveMemoryWithHistory(
+                any(Memory.class),
+                eq("CREATED"),
+                isNull()
+        )).thenAnswer(invocation -> invocation.getArgument(0));
 
         Memory result = memoryService.saveExtractedMemory(
                 category,
@@ -45,8 +60,18 @@ class MemoryServiceTest {
         assertEquals(category, result.getCategory());
         assertEquals(content, result.getContent());
         assertEquals("AI_EXTRACTED", result.getSource());
+        assertEquals("[0.1,0.2,0.3]", result.getEmbedding());
+        assertEquals("embeddinggemma", result.getEmbeddingModel());
 
-        verify(memoryRepository).save(any(Memory.class));
+        verify(memoryEmbeddingService).generateEmbeddingJson(content);
+
+        verify(memoryPersistenceService).saveMemoryWithHistory(
+                any(Memory.class),
+                eq("CREATED"),
+                isNull()
+        );
+
+        verify(memoryRepository, never()).save(any(Memory.class));
     }
 
     @Test
@@ -137,62 +162,82 @@ class MemoryServiceTest {
                 1.0
         );
 
-        when(memoryRepository.save(any(Memory.class)))
-                .thenReturn(memory);
+        when(memoryEmbeddingService.generateEmbeddingJson(anyString()))
+                .thenReturn("[0.1,0.2,0.3]");
 
-        memoryService.saveMemory(
+        when(memoryPersistenceService.saveMemoryWithHistory(
+                any(Memory.class),
+                eq("CREATED"),
+                isNull()
+        )).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Memory result = memoryService.saveMemory(
                 "PREFERENCE",
                 "Prefere respostas em português europeu."
         );
 
-        verify(memoryHistoryRepository).save(
-                argThat(history ->
-                        history.getCategory().equals("PREFERENCE")
-                                && history.getAction().equals("CREATED")
-                                && history.getOldContent() == null
-                                && history.getNewContent().equals(
-                                "Prefere respostas em português europeu."
-                        )
-                )
+        assertEquals("PREFERENCE", result.getCategory());
+        assertEquals("[0.1,0.2,0.3]", result.getEmbedding());
+        assertEquals("embeddinggemma", result.getEmbeddingModel());
+
+        verify(memoryEmbeddingService).generateEmbeddingJson(
+                "Prefere respostas em português europeu."
         );
+
+        verify(memoryPersistenceService).saveMemoryWithHistory(
+                any(Memory.class),
+                eq("CREATED"),
+                isNull()
+        );
+
+        verifyNoInteractions(memoryHistoryRepository);
     }
 
 
     @Test
     void shouldCreateHistoryWhenSavingExtractedMemory() {
 
-        Memory memory = new Memory(
-                "PROJECT",
-                "Projeto pessoal Kyra.",
-                "AI_EXTRACTED",
-                0.95
-        );
+        String category = "PROJECT";
+        String content = "Projeto pessoal Kyra.";
 
         when(memoryRepository.findByCategoryAndContentIgnoreCase(
-                "PROJECT",
-                "Projeto pessoal Kyra."
+                category,
+                content
         )).thenReturn(Optional.empty());
 
-        when(memoryRepository.findByCategory("PROJECT"))
+        when(memoryRepository.findByCategory(category))
                 .thenReturn(List.of());
 
-        when(memoryRepository.save(any(Memory.class)))
-                .thenReturn(memory);
+        when(memoryEmbeddingService.generateEmbeddingJson(content))
+                .thenReturn("[0.1,0.2,0.3]");
 
-        memoryService.saveExtractedMemory(
-                "PROJECT",
-                "Projeto pessoal Kyra.",
+        when(memoryPersistenceService.saveMemoryWithHistory(
+                any(Memory.class),
+                eq("CREATED"),
+                isNull()
+        )).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Memory result = memoryService.saveExtractedMemory(
+                category,
+                content,
                 0.95
         );
 
-        verify(memoryHistoryRepository).save(
-                argThat(history ->
-                        history.getCategory().equals("PROJECT")
-                                && history.getAction().equals("CREATED")
-                                && history.getOldContent() == null
-                                && history.getNewContent().equals("Projeto pessoal Kyra.")
-                )
+        assertEquals(category, result.getCategory());
+        assertEquals(content, result.getContent());
+        assertEquals("AI_EXTRACTED", result.getSource());
+
+        verify(memoryPersistenceService).saveMemoryWithHistory(
+                argThat(memory ->
+                        memory.getCategory().equals(category)
+                                && memory.getContent().equals(content)
+                                && memory.getEmbedding() != null
+                ),
+                eq("CREATED"),
+                isNull()
         );
+
+        verifyNoInteractions(memoryHistoryRepository);
     }
 
     @Test
@@ -208,8 +253,21 @@ class MemoryServiceTest {
         when(memoryRepository.findById(1L))
                 .thenReturn(Optional.of(existing));
 
-        when(memoryRepository.save(any(Memory.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(memoryEmbeddingService.generateEmbeddingJson(
+                "Projeto atualizado."
+        )).thenReturn("[0.4,0.5,0.6]");
+
+        when(memoryPersistenceService.updateMemoryWithHistory(
+                eq(1L),
+                eq("Projeto atualizado."),
+                eq("[0.4,0.5,0.6]"),
+                eq("embeddinggemma")
+        )).thenAnswer(invocation -> {
+            existing.setContent(invocation.getArgument(1));
+            existing.setEmbedding(invocation.getArgument(2));
+            existing.setEmbeddingModel(invocation.getArgument(3));
+            return existing;
+        });
 
         Memory result = memoryService.updateMemory(
                 1L,
@@ -217,16 +275,20 @@ class MemoryServiceTest {
         );
 
         assertEquals("Projeto atualizado.", result.getContent());
+        assertEquals("[0.4,0.5,0.6]", result.getEmbedding());
 
-        verify(memoryHistoryRepository).save(
-                argThat(history ->
-                        history.getAction().equals("UPDATED")
-                                && history.getOldContent().equals("Projeto antigo.")
-                                && history.getNewContent().equals("Projeto atualizado.")
-                )
+        verify(memoryEmbeddingService)
+                .generateEmbeddingJson("Projeto atualizado.");
+
+        verify(memoryPersistenceService).updateMemoryWithHistory(
+                1L,
+                "Projeto atualizado.",
+                "[0.4,0.5,0.6]",
+                "embeddinggemma"
         );
-    }
 
+        verifyNoInteractions(memoryHistoryRepository);
+    }
     @Test
     void shouldNotCreateHistoryWhenContentIsUnchanged() {
 
@@ -359,4 +421,129 @@ class MemoryServiceTest {
         verifyNoInteractions(memoryHistoryRepository);
     }
 
+    @Test
+    void shouldSaveMemoryWithoutEmbeddingWhenOllamaIsUnavailable() {
+
+        when(memoryEmbeddingService.generateEmbeddingJson(anyString()))
+                .thenThrow(new RuntimeException("Ollama unavailable"));
+
+        when(memoryPersistenceService.saveMemoryWithHistory(
+                any(Memory.class),
+                eq("CREATED"),
+                isNull()
+        )).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Memory result = memoryService.saveMemory(
+                "PROJECT",
+                "Projeto pessoal Kyra."
+        );
+
+        assertEquals("PROJECT", result.getCategory());
+        assertEquals("Projeto pessoal Kyra.", result.getContent());
+        assertEquals("USER_DECLARED", result.getSource());
+
+        assertNull(result.getEmbedding());
+        assertNull(result.getEmbeddingModel());
+
+        verify(memoryEmbeddingService)
+                .generateEmbeddingJson("Projeto pessoal Kyra.");
+
+        verify(memoryPersistenceService).saveMemoryWithHistory(
+                any(Memory.class),
+                eq("CREATED"),
+                isNull()
+        );
+    }
+
+    @Test
+    void shouldUpdateMemoryAndClearEmbeddingWhenOllamaIsUnavailable() {
+
+        Memory existing = new Memory(
+                "PROJECT",
+                "Projeto antigo.",
+                "USER_DECLARED",
+                1.0
+        );
+
+        existing.setEmbedding("[0.1,0.2,0.3]");
+        existing.setEmbeddingModel("embeddinggemma");
+
+        when(memoryRepository.findById(1L))
+                .thenReturn(Optional.of(existing));
+
+        when(memoryEmbeddingService.generateEmbeddingJson(
+                "Projeto atualizado."
+        )).thenThrow(new RuntimeException("Ollama unavailable"));
+
+        when(memoryPersistenceService.updateMemoryWithHistory(
+                1L,
+                "Projeto atualizado.",
+                null,
+                null
+        )).thenAnswer(invocation -> {
+            existing.setContent(invocation.getArgument(1));
+            existing.setEmbedding(invocation.getArgument(2));
+            existing.setEmbeddingModel(invocation.getArgument(3));
+            return existing;
+        });
+
+        Memory result = memoryService.updateMemory(
+                1L,
+                "Projeto atualizado."
+        );
+
+        assertEquals("Projeto atualizado.", result.getContent());
+        assertNull(result.getEmbedding());
+        assertNull(result.getEmbeddingModel());
+
+        verify(memoryPersistenceService).updateMemoryWithHistory(
+                1L,
+                "Projeto atualizado.",
+                null,
+                null
+        );
+    }
+
+    @Test
+    void shouldSaveExtractedMemoryWithoutEmbeddingWhenOllamaIsUnavailable() {
+
+        String category = "PROJECT";
+        String content = "Projeto pessoal Kyra.";
+
+        when(memoryRepository.findByCategoryAndContentIgnoreCase(
+                category,
+                content
+        )).thenReturn(Optional.empty());
+
+        when(memoryRepository.findByCategory(category))
+                .thenReturn(List.of());
+
+        when(memoryEmbeddingService.generateEmbeddingJson(content))
+                .thenThrow(new RuntimeException("Ollama unavailable"));
+
+        when(memoryPersistenceService.saveMemoryWithHistory(
+                any(Memory.class),
+                eq("CREATED"),
+                isNull()
+        )).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Memory result = memoryService.saveExtractedMemory(
+                category,
+                content,
+                0.95
+        );
+
+        assertEquals(category, result.getCategory());
+        assertEquals(content, result.getContent());
+        assertEquals("AI_EXTRACTED", result.getSource());
+
+        assertNull(result.getEmbedding());
+        assertNull(result.getEmbeddingModel());
+
+        verify(memoryPersistenceService).saveMemoryWithHistory(
+                any(Memory.class),
+                eq("CREATED"),
+                isNull()
+        );
+    }
 }

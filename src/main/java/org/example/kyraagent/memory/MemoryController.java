@@ -9,9 +9,13 @@ import java.util.List;
 public class MemoryController {
 
     private final MemoryService memoryService;
+    private final MemoryEmbeddingBackfillService backfillService;
 
-    public MemoryController(MemoryService memoryService) {
+    public MemoryController(MemoryService memoryService,
+                            MemoryEmbeddingBackfillService backfillService
+    ) {
         this.memoryService = memoryService;
+        this.backfillService=backfillService;
     }
 
     @PostMapping
@@ -52,6 +56,22 @@ public class MemoryController {
     public void deleteMemory(@PathVariable Long id) {
         memoryService.deleteMemory(id);
     }
+
+    @PostMapping("/backfill-embeddings")
+    public BackfillResponse backfillEmbeddings() {
+
+        int processed = backfillService.generateMissingEmbeddings();
+
+        return new BackfillResponse(
+                processed,
+                "Missing embeddings generated successfully."
+        );
+    }
+
+    public record BackfillResponse(
+            int processed,
+            String message
+    ) {}
 
     public record MemoryRequest(
             String category,

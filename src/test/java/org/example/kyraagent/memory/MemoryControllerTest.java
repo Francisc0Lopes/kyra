@@ -24,6 +24,9 @@ class MemoryControllerTest {
     @MockitoBean
     private MemoryService memoryService;
 
+    @MockitoBean
+    private MemoryEmbeddingBackfillService backfillService;
+
     @Test
     void shouldCreateMemory() throws Exception {
 
@@ -102,6 +105,21 @@ class MemoryControllerTest {
                 .andExpect(jsonPath("$.length()").value(0));
 
         verify(memoryService).getMemoryHistory(1L);
+    }
+
+    @Test
+    void shouldBackfillMissingEmbeddings() throws Exception {
+
+        given(backfillService.generateMissingEmbeddings())
+                .willReturn(3);
+
+        mockMvc.perform(post("/api/memories/backfill-embeddings"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.processed").value(3))
+                .andExpect(jsonPath("$.message")
+                        .value("Missing embeddings generated successfully."));
+
+        verify(backfillService).generateMissingEmbeddings();
     }
 
     @Test

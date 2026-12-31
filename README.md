@@ -4,23 +4,35 @@ Kyra is a locally running AI personal assistant built with Java, Spring Boot, Ol
 
 The project aims to create a personal AI assistant with persistent memory, local inference and, eventually, the ability to interact with the user's development environment through controlled tools.
 
-**Status:** Early development
+**Status:** Active development
 
 ## Overview
 
-Kyra uses a locally hosted language model through Ollama and exposes a REST API through a Spring Boot backend.
+Kyra uses locally hosted language models through Ollama and exposes a REST API through a Spring Boot backend.
 
 Conversation history and messages are stored in a local SQLite database, allowing conversations to persist across application restarts.
 
-The project includes a structured long-term memory system, designed to extract, normalize, store, retrieve and manage user-related information independently of individual conversations.
+The conversation system includes context management with configurable history limits and incremental conversation summarization. This allows Kyra to maintain relevant information from longer conversations without continuously sending the entire conversation history to the language model.
 
-The memory layer also maintains a history of changes, allowing previous memory states to be inspected.
+The project also includes a structured long-term memory system designed to extract, normalize, store, retrieve and manage user-related information independently of individual conversations.
 
-Memory retrieval uses a hybrid approach combining lexical relevance scoring and rule-based intent classification. The system identifies the type of information requested, matches it against memory categories and ranks relevant memories using a weighted scoring mechanism.
+The memory layer maintains a history of changes, allowing previous memory states to be inspected.
 
-Global user preferences are always preserved, while contextual memories are ranked and limited to five per message.
+Memory retrieval uses a hybrid approach combining three signals:
 
-The project prioritizes local execution, modular architecture and user control over external dependencies.
+- **Lexical relevance:** normalized word matching between the user's message and stored memories.
+- **Semantic similarity:** cosine similarity between locally generated text embeddings.
+- **Intent classification:** rule-based identification of the type of information being requested.
+
+When semantic embeddings are available, retrieval uses a weighted scoring mechanism combining lexical relevance (30%), semantic similarity (50%) and intent matching (20%).
+
+If semantic embedding generation is unavailable, the system automatically falls back to lexical relevance (60%) and intent matching (40%).
+
+Global user preferences are always preserved, while contextual memories are ranked by relevance and limited to five per message.
+
+Memory embeddings are generated locally through Ollama using the `embeddinggemma` model. Existing memories without embeddings can be processed through a dedicated backfill endpoint.
+
+The project prioritizes local execution, modular architecture, persistent context and user control over external dependencies.
 
 ## Current Features
 
@@ -29,8 +41,13 @@ The project prioritizes local execution, modular architecture and user control o
 - Local AI inference using Ollama.
 - Integration with the Qwen 3.5 4B model.
 - REST API for conversational interactions.
-- Conversation context maintained across messages.
 - Persistent conversation history using SQLite.
+- Conversation context maintained across messages.
+- Configurable recent conversation history selection.
+- Configurable conversation context size limits.
+- Incremental conversation summarization.
+- Improved continuity across longer conversations.
+- Relevant long-term memories integrated into conversation context.
 - Configurable assistant personality through a system prompt.
 - Command-line interface for interacting with Kyra.
 - Conversation management through the CLI (`/new` and `/exit`).
@@ -44,16 +61,23 @@ The project prioritizes local execution, modular architecture and user control o
 - Memory content normalization.
 - Duplicate detection and prevention.
 - Memory creation, retrieval and management.
-- Memory relevance scoring based on normalized word matching.
-- Rule-based memory intent classification.
-- Hybrid memory retrieval combining lexical relevance (60%) and intent matching (40%).
-- Memory category matching for PROJECT, GOAL, PREFERENCE, EDUCATION, HABIT and INTEREST.
-- Context-aware memory retrieval.
-- Global user preferences are always included in the AI context.
-- Contextual memories are ranked by combined relevance and limited to five per message.
 - Memory history tracking.
 - Historical memory inspection through REST endpoints.
 - Persistent storage of memory changes.
+- Rule-based memory intent classification.
+- Lexical memory relevance scoring.
+- Local semantic embeddings using Ollama and `embeddinggemma`.
+- Embedding persistence alongside stored memories.
+- Cosine similarity calculation for semantic comparison.
+- Hybrid memory retrieval combining lexical, semantic and intent-based scoring.
+- Automatic fallback to lexical and intent-based retrieval when semantic embeddings are unavailable.
+- Support for memories without embeddings.
+- Automatic embedding generation for new and updated memories when Ollama is available.
+- Graceful memory persistence when embedding generation fails.
+- Embedding backfill for previously stored memories.
+- Memory category matching for PROJECT, GOAL, PREFERENCE, EDUCATION, HABIT and INTEREST.
+- Global user preferences are always included in the AI context.
+- Contextual memories are ranked by combined relevance and limited to five per message.
 - Unit and integration tests for memory components.
 
 ### Backend Infrastructure
@@ -64,6 +88,8 @@ The project prioritizes local execution, modular architecture and user control o
 - Automatic database table generation through Hibernate/JPA.
 - Basic input validation.
 - Separation of controllers, services, repositories and entities.
+- Shared HTTP client configuration for local Ollama communication.
+- Automated testing using JUnit and Mockito.
 
 ## Technology Stack
 
@@ -75,49 +101,54 @@ The project prioritizes local execution, modular architecture and user control o
 | Spring Data JPA | Database access |
 | Hibernate | ORM |
 | SQLite | Local persistent storage |
-| Ollama | Local model inference |
-| Qwen 3.5 4B | Language model |
+| Ollama | Local model inference and embeddings |
+| Qwen 3.5 4B | Conversational language model |
+| embeddinggemma | Semantic embedding model |
 | Maven | Dependency and build management |
-| JUnit / Mockito | Automated testing |
+| JUnit 5 | Automated testing |
+| Mockito | Mocking and unit testing |
 | IntelliJ IDEA | Development environment |
 
 ## Architecture
 
 ```text
-                          User
-                            |
-              +-------------+-------------+
-              |                           |
-              v                           v
-        CLI Interface                 REST API
-              |                           |
-              v                           v
-        KyraApiClient                ChatController
-                                          |
-                                          v
-                                  ConversationService
-                                          |
-                   +----------------------+----------------------+
-                   |                      |                      |
-                   v                      v                      v
-              Repositories           Memory Layer           OllamaService
-                   |                      |                      |
-                   v                      v                      v
-                SQLite DB        MemoryRetrievalService    Ollama Runtime
-                                          |                      |
-                            +-------------+-------------+        v
-                            |             |             |    Qwen 3.5 4B
-                            v             v             v
-                     MemoryService  MemoryNormalizer  MemoryIntent
-                            |                         Classifier
-                            |
-                  +---------+---------+
-                  |                   |
-                  v                   v
-          MemoryExtractionService  Memory History
-                                      |
-                                      v
-                                  SQLite DB
+                         User
+                           |
+             +-------------+-------------+
+             |                           |
+             v                           v
+       CLI Interface                 REST API
+             |                           |
+             v                           v
+       KyraApiClient                ChatController
+                                         |
+                                         v
+                                 ConversationService
+                                         |
+              +--------------------------+----------------------+
+              |                          |                      |
+              v                          v                      v
+       Conversation             MemoryRetrievalService    OllamaService
+       Context Services                  |                      |
+              |                          |                      v
+              v                 +--------+---------+       Ollama Runtime
+       Conversation             |        |         |             |
+       Summary Service          v        v         v             |
+              |             Memory   Memory    Memory            |
+              v             Service  Intent    Embedding         |
+         SQLite DB                    Classifier Service         |
+                                               |                 |
+                                               v                 v
+                                        OllamaEmbeddingService  Qwen 3.5 4B
+                                               |
+                                               v
+                                        embeddinggemma
+                                               |
+                                               v
+                                        MemorySimilarityService
+                                               |
+                                               v
+                                           SQLite DB
 ```
 
 ### Main Components
@@ -128,21 +159,27 @@ The project prioritizes local execution, modular architecture and user control o
 - **KyraApiClient:** Handles HTTP communication between the CLI and backend.
 - **ChatController:** Receives chat requests through the REST API.
 - **ConversationService:** Manages conversations, message history, persistence and integration with memory retrieval.
-- **OllamaService:** Communicates with the local Ollama API and handles model responses.
+- **ConversationContextService:** Selects recent conversation messages while respecting configurable context limits.
+- **ConversationSummaryService:** Maintains incremental summaries of older conversation messages.
+- **OllamaService:** Communicates with the local Ollama API and handles model responses and conversation summarization.
+- **OllamaClientConfig:** Provides shared HTTP client configuration for Ollama communication.
 
 **Memory**
 
-- **MemoryController:** Exposes REST endpoints for memory management.
+- **MemoryController:** Exposes REST endpoints for memory management and embedding backfill.
 - **MemoryService:** Handles memory creation, retrieval, updates and memory history.
 - **MemoryExtractionService:** Extracts candidate memories from information provided by the user.
 - **MemoryNormalizer:** Normalizes memory content before processing and helps identify similar memories.
-- **MemoryRetrievalService:** Scores and retrieves memories according to their relevance to the current message, preserving global preferences and limiting contextual memories.
+- **MemoryRetrievalService:** Calculates hybrid relevance scores and retrieves contextual memories while preserving global preferences.
+- **MemoryIntentClassifier:** Identifies information retrieval intent using rule-based keyword classification.
+- **MemoryEmbeddingService:** Generates and parses memory embeddings through the local embedding model.
+- **MemoryEmbeddingBackfillService:** Generates embeddings for previously stored memories that do not have them.
+- **MemorySimilarityService:** Calculates cosine similarity between embedding vectors.
 - **MemoryRepository:** Provides database access for persistent memories.
 - **MemoryHistory:** Represents historical changes to stored memories.
 - **MemoryHistoryRepository:** Provides database access for memory history.
 - **Memory:** Represents persistent information stored independently of individual conversations.
-- **MemoryIntentClassifier:** Identifies the user's information retrieval intent using rule-based keyword classification, mapping questions to memory categories.
-- **MemoryRetrievalService:** Combines lexical relevance and intent-category matching to retrieve contextual memories, preserving global preferences and limiting contextual memories.
+
 **Core**
 
 - **Repositories:** Provide database access through Spring Data JPA.
@@ -160,6 +197,8 @@ kyra-agent/
 │   │   ├── java/org/example/kyraagent/
 │   │   │   ├── ai/
 │   │   │   │   ├── ChatMessage.java
+│   │   │   │   ├── OllamaClientConfig.java
+│   │   │   │   ├── OllamaEmbeddingService.java
 │   │   │   │   └── OllamaService.java
 │   │   │   ├── chat/
 │   │   │   │   ├── ChatController.java
@@ -167,7 +206,9 @@ kyra-agent/
 │   │   │   │   ├── ChatResponse.java
 │   │   │   │   ├── ChatExceptionHandler.java
 │   │   │   │   ├── Conversation.java
+│   │   │   │   ├── ConversationContextService.java
 │   │   │   │   ├── ConversationService.java
+│   │   │   │   ├── ConversationSummaryService.java
 │   │   │   │   └── Message.java
 │   │   │   ├── cli/
 │   │   │   │   ├── KyraApiClient.java
@@ -175,14 +216,17 @@ kyra-agent/
 │   │   │   ├── memory/
 │   │   │   │   ├── Memory.java
 │   │   │   │   ├── MemoryController.java
+│   │   │   │   ├── MemoryEmbeddingBackfillService.java
+│   │   │   │   ├── MemoryEmbeddingService.java
 │   │   │   │   ├── MemoryExtractionService.java
-│   │   │   │   ├── MemoryIntentClassifier.java
 │   │   │   │   ├── MemoryHistory.java
 │   │   │   │   ├── MemoryHistoryRepository.java
+│   │   │   │   ├── MemoryIntentClassifier.java
 │   │   │   │   ├── MemoryNormalizer.java
 │   │   │   │   ├── MemoryRepository.java
 │   │   │   │   ├── MemoryRetrievalService.java
-│   │   │   │   └── MemoryService.java
+│   │   │   │   ├── MemoryService.java
+│   │   │   │   └── MemorySimilarityService.java
 │   │   │   ├── repository/
 │   │   │   │   ├── ConversationRepository.java
 │   │   │   │   └── MessageRepository.java
@@ -193,19 +237,29 @@ kyra-agent/
 │   │       └── application.properties
 │   └── test/
 │       └── java/org/example/kyraagent/
+│           ├── ai/
+│           │   └── OllamaEmbeddingServiceTest.java
+│           ├── chat/
+│           │   ├── ConversationContextServiceTest.java
+│           │   └── ConversationSummaryServiceTest.java
 │           └── memory/
 │               ├── MemoryControllerTest.java
+│               ├── MemoryEmbeddingBackfillServiceTest.java
+│               ├── MemoryEmbeddingServiceTest.java
 │               ├── MemoryExtractionServiceTest.java
+│               ├── MemoryIntentClassifierTest.java
 │               ├── MemoryNormalizerTest.java
 │               ├── MemoryRetrievalServiceTest.java
-│               ├── MemoryIntentClassifierTest.java
-│               └── MemoryServiceTest.java
+│               ├── MemoryServiceTest.java
+│               └── MemorySimilarityServiceTest.java
 ├── .gitignore
 ├── pom.xml
 ├── mvnw
 ├── mvnw.cmd
 └── README.md
 ```
+
+*Note: The project structure above highlights the main components. Additional classes and test files may exist.*
 
 ## API Endpoints
 
@@ -247,6 +301,48 @@ Retrieves all stored memories.
 
 Retrieves the historical changes associated with a specific memory.
 
+**POST** `/api/memories/backfill-embeddings`
+
+Generates embeddings for stored memories that do not yet have them.
+
+Example response:
+
+```json
+{
+  "processed": 13,
+  "message": "Missing embeddings generated successfully."
+}
+```
+
+The `processed` field indicates how many memories received embeddings during the operation.
+
+## Configuration
+
+Relevant configuration properties are defined in `application.properties`.
+
+### Conversation Context
+
+```properties
+kyra.conversation.max-history-messages=20
+kyra.conversation.max-history-characters=12000
+kyra.conversation.summary-min-messages=4
+```
+
+- `max-history-messages`: Maximum number of recent messages selected for the conversation context.
+- `max-history-characters`: Maximum character budget for recent conversation history.
+- `summary-min-messages`: Minimum number of messages required before conversation summarization is triggered.
+
+### Ollama Models
+
+```properties
+ollama.base-url=http://localhost:11434
+ollama.embedding-model=embeddinggemma:latest
+```
+
+The conversational model is configured separately in the application properties.
+
+The embedding model must be available locally through Ollama.
+
 ## Running the Project
 
 ### Requirements
@@ -255,16 +351,24 @@ Retrieves the historical changes associated with a specific memory.
 - Maven (or the included Maven Wrapper)
 - Ollama
 - Qwen 3.5 4B model
+- embeddinggemma model
 
-### 1. Download the model
+### 1. Download the models
 
-```bash
+```powershell
 ollama pull qwen3.5:4b
+ollama pull embeddinggemma
 ```
 
 ### 2. Start Ollama
 
-Ensure Ollama is running locally.
+Ensure Ollama is running locally and that both models are available.
+
+Check installed models:
+
+```powershell
+ollama list
+```
 
 ### 3. Start the Spring Boot backend
 
@@ -309,6 +413,8 @@ Execute the automated test suite:
 .\mvnw.cmd test
 ```
 
+The current automated test suite contains **94 passing tests**.
+
 ## Development Roadmap
 
 ### Backend and AI Integration
@@ -327,8 +433,16 @@ Execute the automated test suite:
 - [x] Implement memory relevance and retrieval.
 - [x] Integrate relevant long-term memories into conversation context.
 - [x] Implement hybrid memory retrieval.
-- [ ] Improve conversation context management.
-- [ ] Implement semantic memory retrieval using local embeddings.
+- [x] Implement recent conversation history selection.
+- [x] Establish context size limits.
+- [x] Preserve system instructions and relevant memories.
+- [x] Improve continuity in long conversations through incremental summarization.
+- [x] Add automated context management tests.
+- [x] Implement semantic memory retrieval using local embeddings.
+- [x] Implement cosine similarity for embedding comparison.
+- [x] Implement embedding backfill for existing memories.
+- [x] Implement graceful fallback when embedding generation fails.
+- [x] Add automated tests for semantic retrieval and fallback behavior.
 
 ### Agent Capabilities
 
@@ -363,7 +477,8 @@ Development prioritizes:
 - Modular software architecture.
 - Controlled execution of tools.
 - Transparency and user approval.
-- Gradual implementation and testing.
+- Graceful handling of local model failures.
+- Gradual implementation and automated testing.
 
 ## License
 

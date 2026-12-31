@@ -12,7 +12,10 @@ public class Conversation {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @Column(columnDefinition = "TEXT")
+    private String summary;
 
+    private Long summarizedMessageId;
     private LocalDateTime createdAt;
 
     private String title;
@@ -50,5 +53,21 @@ public class Conversation {
 
     public List<Message> getMessages() {
         return messages;
+    }
+
+    public String getSummary() {
+        return summary;
+    }
+
+    public void setSummary(String summary) {
+        this.summary = summary;
+    }
+
+    public Long getSummarizedMessageId() {
+        return summarizedMessageId;
+    }
+
+    public void setSummarizedMessageId(Long summarizedMessageId) {
+        this.summarizedMessageId = summarizedMessageId;
     }
 }

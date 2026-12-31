@@ -17,6 +17,12 @@ public class Memory {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
 
+    @Column(columnDefinition = "TEXT")
+    private String embedding;
+
+    @Column(length = 100)
+    private String embeddingModel;
+
     @Column(length = 30)
     private String source;
 
@@ -99,5 +105,21 @@ public class Memory {
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public String getEmbedding() {
+        return embedding;
+    }
+
+    public void setEmbedding(String embedding) {
+        this.embedding = embedding;
+    }
+
+    public String getEmbeddingModel() {
+        return embeddingModel;
+    }
+
+    public void setEmbeddingModel(String embeddingModel) {
+        this.embeddingModel = embeddingModel;
     }
 }
